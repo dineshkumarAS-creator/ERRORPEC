@@ -51,7 +51,7 @@ async def get_shipment_quotes(
     result = []
     for quote in quotes:
         forwarder = db.query(User).filter(User.id == quote.forwarder_id).first()
-        quote_data = QuoteResponse.from_orm(quote)
+        quote_data = QuoteResponse.model_validate(quote)
         quote_data.forwarder_name = forwarder.name if forwarder else "Unknown"
         quote_data.forwarder_company = forwarder.company_name if forwarder else "Unknown"
         result.append(quote_data)
@@ -134,7 +134,7 @@ async def accept_quote(
     
     # Get forwarder details for response
     forwarder = db.query(User).filter(User.id == quote.forwarder_id).first()
-    quote_data = QuoteResponse.from_orm(quote)
+    quote_data = QuoteResponse.model_validate(quote)
     quote_data.forwarder_name = forwarder.name if forwarder else "Unknown"
     quote_data.forwarder_company = forwarder.company_name if forwarder else "Unknown"
     
@@ -179,7 +179,7 @@ async def update_quote(
     
     # Get forwarder details for response
     forwarder = db.query(User).filter(User.id == quote.forwarder_id).first()
-    quote_data = QuoteResponse.from_orm(quote)
+    quote_data = QuoteResponse.model_validate(quote)
     quote_data.forwarder_name = forwarder.name if forwarder else "Unknown"
     quote_data.forwarder_company = forwarder.company_name if forwarder else "Unknown"
     

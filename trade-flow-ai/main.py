@@ -1,93 +1,117 @@
-from fastapi import FastAPI, Depends, HTTPException, status
-from fastapi.middleware.cors import CORSMiddleware
-from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
+import logging
+import os
 from contextlib import asynccontextmanager
-from typing import List
+from typing import Any, Dict, List, Optional
 
-from auth.router import router as auth_router
-from shipments.router import router as shipments_router
-from documents.router import router as documents_router
-from quotes.router import router as quotes_router
-from forwarder.router import router as forwarder_router
-from tracking.router import router as tracking_router
+from fastapi import Depends, FastAPI, HTTPException, status
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.openapi.docs import get_swagger_ui_html
+from fastapi.responses import JSONResponse
+from fastapi.staticfiles import StaticFiles
+from sqlalchemy.exc import SQLAlchemyError
 
 from config import settings
-from middleware.auth import verify_token
-from database import Base, engine
+from database import Base, engine, init_db, get_db
+from auth import models, schemas, router as auth_router
+from auth.dependencies import get_current_user
 
-# Create tables
-Base.metadata.create_all(bind=engine)
+# Configure logging
+logging.basicConfig(level=logging.INFO)
+logger = logging.getLogger(__name__)
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    # Startup
-    print("🚀 TradeFlow AI Backend Starting...")
-    yield
-    # Shutdown
-    print("👋 TradeFlow AI Backend Shutting Down...")
+    # Startup: Initialize database
+    try:
+        init_db()
+        logger.info("Database initialization complete")
+    except Exception as e:
+        logger.error(f"Failed to initialize database: {str(e)}")
+        raise
+    
+    yield  # App runs here
+    
+    # Shutdown: Clean up resources
+    logger.info("Shutting down application...")
 
 app = FastAPI(
-    title="TradeFlow AI - Smart Logistics Platform",
-    description="Ultra-accurate AI-powered logistics platform with 98% document extraction accuracy",
-    version="2.0.0",
+    title=settings.PROJECT_NAME,
+    version=settings.VERSION,
+    openapi_url=f"{settings.API_V1_STR}/openapi.json" if settings.DEBUG else None,
+    docs_url=None,  # Disable default docs
+    redoc_url=None,  # Disable default redoc
     lifespan=lifespan,
-    docs_url="/api/docs",
-    redoc_url="/api/redoc"
 )
 
-# CORS
+# CORS Configuration
+origins = settings.CORS_ORIGINS or [
+    "http://localhost:3000",
+    "http://localhost:5173",
+    "http://127.0.0.1:5173",
+]
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=settings.CORS_ORIGINS,
+    allow_origins=origins,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
 )
 
-# Security
-security = HTTPBearer()
+# Global exception handler
+@app.exception_handler(Exception)
+async def global_exception_handler(request, exc):
+    logger.error(f"Unhandled exception: {exc}", exc_info=True)
+    return JSONResponse(
+        status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+        content={"detail": "Internal server error"},
+    )
 
-# Health check
-@app.get("/", tags=["Health"])
+# Include Routers
+app.include_router(auth_router.router, prefix=f"{settings.API_V1_STR}/auth", tags=["Authentication"])
+
+# Custom docs endpoint for better security in production
+@app.get(f"{settings.API_V1_STR}/docs", include_in_schema=False)
+async def custom_swagger_ui_html():
+    return get_swagger_ui_html(
+        openapi_url=f"{settings.API_V1_STR}/openapi.json",
+        title=f"{settings.PROJECT_NAME} API",
+        swagger_favicon_url="https://fastapi.tiangolo.com/img/favicon.png",
+    )
+
+@app.get("/", include_in_schema=False)
 async def root():
     return {
-        "message": "🚀 TradeFlow AI Backend is running!",
-        "version": "2.0.0",
-        "features": [
-            "98% Accurate Document Extraction",
-            "Real-time Shipment Tracking",
-            "AI-powered HS Code Detection",
-            "Multi-role Authentication",
-            "Supabase Integration"
-        ]
+        "message": f"Welcome to {settings.PROJECT_NAME} API",
+        "docs": f"{settings.API_V1_STR}/docs",
+        "version": settings.VERSION,
+        "environment": "development" if settings.DEBUG else "production",
     }
 
 @app.get("/health", tags=["Health"])
 async def health_check():
-    return {"status": "healthy", "service": "tradeflow-ai"}
+    """Health check endpoint for load balancers and monitoring"""
+    try:
+        # Test database connection
+        with get_db() as db:
+            db.execute("SELECT 1")
+        
+        return {
+            "status": "healthy",
+            "version": settings.VERSION,
+            "database": "connected",
+        }
+    except Exception as e:
+        logger.error(f"Health check failed: {str(e)}")
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Service unavailable - database connection failed"
+        )
 
-# Include routers
-app.include_router(auth_router, prefix="/api/auth", tags=["Authentication"])
-app.include_router(shipments_router, prefix="/api/shipments", tags=["Shipments"])
-app.include_router(documents_router, prefix="/api/documents", tags=["Documents"])
-app.include_router(quotes_router, prefix="/api/quotes", tags=["Quotes"])
-app.include_router(forwarder_router, prefix="/api/forwarder", tags=["Forwarder"])
-app.include_router(tracking_router, prefix="/api/tracking", tags=["Tracking"])
-
-# Protected route example
-@app.get("/api/me", tags=["User"])
-async def get_current_user(
-    credentials: HTTPAuthorizationCredentials = Depends(security),
-    db = Depends(get_db)
-):
-    payload = verify_token(credentials.credentials)
-    return {"user_id": payload.get("sub"), "role": payload.get("role")}
-
-if __name__ == "__main__":
-    import uvicorn
-    uvicorn.run(
-        "main:app",
-        host="0.0.0.0",
-        port=8000,
-        reload=settings.DEBUG
-    )
+# Protected endpoint example
+@app.get(f"{settings.API_V1_STR}/me", response_model=schemas.UserResponse, tags=["Users"])
+async def read_users_me(current_user: models.User = Depends(get_current_user)):
+    """
+    Get current user information
+    """
+    return current_user

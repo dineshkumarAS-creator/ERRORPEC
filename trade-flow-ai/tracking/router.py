@@ -64,7 +64,7 @@ async def get_shipment_tracking(
         destination_port=shipment.destination_port,
         estimated_arrival=estimated_arrival,
         actual_arrival=actual_arrival,
-        events=[TrackingEventResponse.from_orm(event) for event in events]
+        events=[TrackingEventResponse.model_validate(event) for event in events]
     )
 
 @router.post("/shipments/{shipment_id}/events", response_model=TrackingEventResponse)
@@ -135,7 +135,7 @@ async def create_tracking_event(
         event_data.description
     )
     
-    return TrackingEventResponse.from_orm(tracking_event)
+    return TrackingEventResponse.model_validate(tracking_event)
 
 @router.get("/shipments/{shipment_id}/events/latest", response_model=TrackingEventResponse)
 async def get_latest_tracking_event(
@@ -176,7 +176,7 @@ async def get_latest_tracking_event(
             detail="No tracking events found"
         )
     
-    return TrackingEventResponse.from_orm(latest_event)
+    return TrackingEventResponse.model_validate(latest_event)
 
 async def notify_tracking_update(supplier_id: str, buyer_id: str, status: str, location: str, description: str):
     """Background task to notify about tracking updates"""

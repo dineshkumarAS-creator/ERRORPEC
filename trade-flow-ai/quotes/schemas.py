@@ -1,4 +1,4 @@
-from pydantic import BaseModel, Field, validator
+from pydantic import BaseModel, Field, computed_field
 from typing import Optional, List
 from datetime import datetime
 from enum import Enum
@@ -26,19 +26,17 @@ class QuoteCreate(BaseModel):
     remarks: Optional[str] = None
     terms_and_conditions: Optional[str] = None
     
-    @validator('total_amount_usd', always=True)
-    def calculate_total(cls, v, values):
-        """Calculate total amount automatically"""
-        if values:
-            total = (
-                values.get('freight_amount_usd', 0) +
-                values.get('fuel_surcharge', 0) +
-                values.get('thc_charges', 0) +
-                values.get('documentation_charges', 0) +
-                values.get('other_charges', 0)
-            )
-            return total
-        return v
+    @computed_field
+    @property
+    def total_amount_usd(self) -> float:
+        """Calculate total amount automatically - Pydantic v2 computed field"""
+        return (
+            self.freight_amount_usd +
+            self.fuel_surcharge +
+            self.thc_charges +
+            self.documentation_charges +
+            self.other_charges
+        )
 
 class QuoteUpdate(BaseModel):
     status: QuoteStatus

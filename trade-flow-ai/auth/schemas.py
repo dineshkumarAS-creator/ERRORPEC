@@ -1,4 +1,4 @@
-from pydantic import BaseModel, EmailStr, Field, validator
+from pydantic import BaseModel, EmailStr, Field
 from typing import Optional
 from datetime import datetime
 from enum import Enum
@@ -13,7 +13,7 @@ class UserCreate(BaseModel):
     password: str = Field(..., min_length=8)
     name: str = Field(..., min_length=2)
     company_name: Optional[str] = None
-    phone: str = Field(..., regex=r'^\+?[1-9]\d{1,14}$')
+    phone: str = Field(..., pattern=r'^\+?[1-9]\d{1,14}$')
     role: UserRole
     gstin: Optional[str] = None
     country: str = Field(default="IN", max_length=2)
